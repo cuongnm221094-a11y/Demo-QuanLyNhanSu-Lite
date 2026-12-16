@@ -1,0 +1,26 @@
+DEMO QUẢN LÝ NHÂN SỰ LITE 1.0.0 · BỘ CÀI WINDOWS X64
+
+Phiên bản rút gọn tập trung 6 phân hệ cốt lõi:
+- Hồ sơ nhân sự 360° (xuất PDF chuẩn A4, Sơ yếu lý lịch, Giấy xác nhận công tác)
+- Tuyển dụng (quản lý ứng viên, Thư mời Offer, tiếp nhận 1 chạm thành nhân viên)
+- Hợp đồng lao động (ký/tái ký, cảnh báo sắp hết hạn, xuất HĐ Word/HTML)
+- Quá trình công tác (điều chuyển, bổ nhiệm, miễn nhiệm, nghỉ việc)
+- Khen thưởng / Kỷ luật (theo dõi quyết định, tiến độ xử lý, xuất quyết định)
+- Cơ cấu tổ chức (phòng ban, chức danh, sơ đồ tổ chức trực quan)
+
+CÀI ĐẶT & SỬ DỤNG
+1. Giải nén toàn bộ tệp ZIP.
+2. Mở DemoQuanLyNhanSuLite.exe để dùng ngay, hoặc nhấp đúp Cai-Dat.cmd để cài và tạo lối tắt.
+3. Phần mềm KHÔNG cài sẵn tài khoản hay mật khẩu mẫu. Bạn tự tạo tài khoản riêng ở lần mở đầu tiên.
+
+NGOẠI TUYẾN · DÙNG NGAY TRÊN MÁY NÀY
+- Tại màn hình đăng nhập, bấm "Ngoại tuyến · Máy này" (hoặc chọn trong Cài đặt).
+- Lần đầu: tự nhập tên đăng nhập (từ 3 ký tự) và mật khẩu (từ 10 ký tự) để tạo tài khoản quản trị đầu tiên.
+- Hồ sơ và tài liệu lưu riêng tại %LOCALAPPDATA%\DemoQuanLyNhanSuLite\Offline (không đụng chạm bản đầy đủ).
+
+TRỰC TUYẾN · GOOGLE SHEETS & DRIVE
+- Nếu đã có kho của công ty: nhập địa chỉ /exec và tệp JSON Desktop do quản trị cung cấp.
+- Nếu muốn tự tạo kho trong Gmail của mình: mở THIET-LAP-GOOGLE.html và làm theo 4 bước (dùng tệp Google\DemoQuanLyNhanSuLiteGoogle.gs).
+
+LÀM SẠCH DỮ LIỆU / ĐẶT LẠI TỪ ĐẦU
+- Đóng ứng dụng và nhấp đúp Lam-Sach-Du-Lieu.cmd để xóa sạch cấu hình và dữ liệu cục bộ bản Lite trên máy này.

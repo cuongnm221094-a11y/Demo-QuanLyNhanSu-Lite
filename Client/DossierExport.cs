@@ -1,0 +1,269 @@
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+
+namespace BaoLai.Client;
+
+public static class DossierExport
+{
+    public static void Write(string path, JsonObject dossier)
+    {
+        var sheets = new List<(string Name, Field[] Fields, List<JsonObject> Rows)>();
+        var employee = dossier["employee"]!.AsObject();
+        sheets.Add((
+            "Thông tin nhân viên",
+            [.. Schema.Employee, new("tenure", "Thâm niên"), new("currentContractNumber", "Hợp đồng hiện tại"), new("contractEndDate", "Hết hạn hợp đồng", "date")],
+            [employee]));
+
+        foreach (var (kind, name) in new[]
+        {
+            ("contracts", "Hợp đồng"), ("statuses", "Quá trình công tác"),
+            ("discipline", "Khen thưởng Kỷ luật"), ("files", "Tài liệu"), ("timeline", "Dòng thời gian")
+        })
+        {
+            if (dossier[kind] is not JsonArray array) continue;
+            var fields = kind == "timeline"
+                ? new Field[] { new("date", "Ngày", "date"), new("title", "Nghiệp vụ"), new("detail", "Chi tiết"), new("future", "Hiệu lực") }
+                : kind == "files"
+                    ? Schema.Columns("files").Where(f => f.Key != "employeeName").ToArray()
+                    : Schema.Get(kind).Where(f => f.Key != "employeeId").ToArray();
+            if (kind == "statuses") fields = [.. fields, new("eventType", "Loại nghiệp vụ"), new("sourceRecordId", "ID nghiệp vụ nguồn")];
+            if (kind == "discipline") fields = [.. fields, new("caseStatus", "Tiến độ")];
+            var rows = kind == "timeline"
+                ? array.OfType<JsonObject>().Where(r => (r["kind"]?.ToString() ?? "") is "contracts" or "statuses" or "discipline").ToList()
+                : array.Select(x => x!.AsObject()).ToList();
+            sheets.Add((name, fields, rows));
+        }
+
+        WriteSheets(path, sheets);
+    }
+
+    public static void WriteSummaryReport(string path, JsonObject dashboard, List<JsonObject> employees, List<JsonObject> reminders, bool privileged, string appName)
+    {
+        var sheets = new List<(string Name, Field[] Fields, List<JsonObject> Rows)>();
+
+        var kpiRows = new List<JsonObject>
+        {
+            new() { ["metric"] = "Đơn vị / Hệ thống", ["value"] = appName, ["note"] = "Xuất lúc " + DateTime.Now.ToString("dd/MM/yyyy HH:mm") },
+            new() { ["metric"] = "Tổng hồ sơ nhân sự", ["value"] = dashboard["total"]?.ToString() ?? employees.Count.ToString(), ["note"] = "Toàn bộ trạng thái" },
+            new() { ["metric"] = "Đang làm chính thức", ["value"] = dashboard["active"]?.ToString() ?? "0", ["note"] = "" },
+            new() { ["metric"] = "Đang thử việc", ["value"] = dashboard["probation"]?.ToString() ?? "0", ["note"] = "" },
+            new() { ["metric"] = "Tạm nghỉ", ["value"] = dashboard["onLeave"]?.ToString() ?? "0", ["note"] = "" },
+            new() { ["metric"] = "Đã nghỉ việc", ["value"] = dashboard["left"]?.ToString() ?? "0", ["note"] = "" },
+            new() { ["metric"] = "Nhân sự mới trong tháng", ["value"] = dashboard["newHiresThisMonth"]?.ToString() ?? "0", ["note"] = "Theo ngày vào làm" },
+            new() { ["metric"] = "Nghỉ việc trong tháng", ["value"] = dashboard["leftThisMonth"]?.ToString() ?? "0", ["note"] = "Theo quyết định nghỉ việc" },
+            new() { ["metric"] = "Tỷ lệ nghỉ việc tháng (%)", ["value"] = (dashboard["turnoverRate"]?.ToString() ?? "0") + "%", ["note"] = "" },
+            new() { ["metric"] = "Tổng việc cần xử lý", ["value"] = reminders.Count.ToString(), ["note"] = "Hợp đồng sắp hết hạn, thử việc, CCCD" }
+        };
+        if (privileged && dashboard["averageProfileCompleteness"] != null)
+            kpiRows.Add(new JsonObject { ["metric"] = "Độ hoàn thiện hồ sơ trung bình (%)", ["value"] = dashboard["averageProfileCompleteness"] + "%", ["note"] = "Tính trên 16 tiêu chí hồ sơ chuẩn" });
+
+        sheets.Add(("Tổng quan & Biến động", [new("metric", "Chỉ tiêu"), new("value", "Giá trị"), new("note", "Ghi chú")], kpiRows));
+
+        List<JsonObject> PairRows(string key) =>
+            (dashboard[key] as JsonArray)?.OfType<JsonObject>().Select(x => (JsonObject)x.DeepClone()).ToList() ?? [];
+
+        sheets.Add(("Phân bổ phòng ban", [new("name", "Phòng ban"), new("count", "Số nhân sự")], PairRows("departments")));
+        sheets.Add(("Cơ cấu thâm niên", [new("name", "Nhóm thâm niên"), new("count", "Số nhân sự")], PairRows("tenureGroups")));
+        sheets.Add(("Cơ cấu hợp đồng", [new("name", "Loại hợp đồng"), new("count", "Số nhân sự")], PairRows("contractTypes")));
+
+        var staffFields = new Field[] { new("code", "Mã NV"), new("name", "Họ tên"), new("department", "Phòng ban"), new("position", "Vị trí"), new("status", "Trạng thái"), new("joinDate", "Ngày vào làm", "date"), new("tenure", "Thâm niên"), new("currentContractNumber", "Hợp đồng"), new("contractEndDate", "Hết hạn HĐ", "date") };
+        sheets.Add(("Danh sách nhân sự", staffFields, employees));
+        sheets.Add(("Việc cần xử lý", Schema.Columns("dashboard"), reminders));
+        sheets.Add(("Sinh nhật tháng này", [new("code", "Mã NV"), new("name", "Họ tên"), new("department", "Phòng ban"), new("birthDate", "Ngày sinh", "date")], PairRows("birthdays")));
+
+        if (privileged)
+        {
+            sheets.Add(("Phễu tuyển dụng", [new("name", "Giai đoạn tuyển dụng"), new("count", "Số ứng viên")], PairRows("candidateFunnel")));
+            var compFields = new Field[] { new("code", "Mã NV"), new("name", "Họ tên"), new("department", "Phòng ban"), new("profileCompleteness", "Hoàn thiện HS (%)"), new("missingSummary", "Thông tin còn thiếu") };
+            sheets.Add(("Hoàn thiện hồ sơ", compFields, employees.Where(e => e["status"]?.ToString() != "Đã nghỉ").ToList()));
+        }
+
+        WriteSheets(path, sheets);
+    }
+
+    public static void WritePrintableProfileHtml(string path, JsonObject dossier, string appName, bool privileged)
+    {
+        var employee = dossier["employee"]!.AsObject();
+        static string E(string? value) => WebUtility.HtmlEncode(value ?? "");
+        static string S(JsonObject o, string key) => o[key]?.ToString() ?? "";
+
+        var sb = new StringBuilder();
+        sb.AppendLine("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">");
+        sb.AppendLine($"<title>Hồ sơ nhân sự · {E(S(employee, "code"))} - {E(S(employee, "name"))}</title>");
+        sb.AppendLine("""
+            <style>
+              * { box-sizing: border-box; }
+              body { font-family: "Segoe UI", system-ui, sans-serif; color: #1F2937; background: #F1F4F9; margin: 0; padding: 24px; line-height: 1.5; }
+              .page { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; padding: 32px 36px; }
+              .topbar { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563EB; padding-bottom: 16px; margin-bottom: 20px; }
+              .brand { font-size: 12px; font-weight: 700; color: #2563EB; text-transform: uppercase; letter-spacing: .05em; }
+              h1 { margin: 6px 0 4px; font-size: 26px; }
+              .sub { color: #64748B; font-size: 13px; }
+              .badge { display: inline-block; padding: 4px 10px; border-radius: 10px; background: #EBF3FF; color: #2563EB; font-weight: 600; font-size: 12px; }
+              .print-btn { background: #2563EB; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+              h2 { font-size: 15px; color: #1D4ED8; border-bottom: 1px solid #E5E7EB; padding-bottom: 6px; margin: 22px 0 12px; }
+              .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+              .kv { font-size: 13px; }
+              .k { color: #64748B; font-size: 11px; display: block; }
+              .v { font-weight: 600; }
+              table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+              th, td { border: 1px solid #E5E7EB; padding: 7px 9px; text-align: left; }
+              th { background: #F8FAFC; color: #475569; font-weight: 600; }
+              @media print { body { background: #fff; padding: 0; } .page { border: 0; padding: 0; max-width: none; } .print-btn { display: none; } }
+            </style>
+            """);
+        sb.AppendLine("</head><body><div class=\"page\">");
+        sb.AppendLine("<div class=\"topbar\"><div>");
+        sb.AppendLine($"<div class=\"brand\">{E(appName)} · SƠ YẾU LÝ LỊCH NHÂN SỰ</div>");
+        sb.AppendLine($"<h1>{E(S(employee, "name"))}</h1>");
+        var meta = string.Join(" · ", new[] { S(employee, "code"), S(employee, "department"), S(employee, "position") }.Where(x => x != ""));
+        sb.AppendLine($"<div class=\"sub\">{E(meta)}</div>");
+        var tenure = S(employee, "tenure");
+        sb.AppendLine($"<div style=\"margin-top:8px\"><span class=\"badge\">{E(S(employee, "status"))}</span>{(tenure.Length > 0 ? $" <span class=\"sub\" style=\"margin-left:8px\">Thâm niên: <strong>{E(tenure)}</strong></span>" : "")}</div>");
+        sb.AppendLine("</div><div><button class=\"print-btn\" onclick=\"window.print()\">In / Lưu PDF</button></div></div>");
+
+        var hiddenForViewer = new HashSet<string>(StringComparer.Ordinal) { "idNumber", "idDate", "idExpiryDate", "taxCode", "socialInsuranceNo", "healthInsurancePlace", "bankAccount", "bank", "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary" };
+        foreach (var group in Schema.Employee.GroupBy(f => EditWindow.SectionFor("employees", f.Key)))
+        {
+            var visibleFields = group.Where(f => privileged || !hiddenForViewer.Contains(f.Key)).ToArray();
+            if (visibleFields.Length == 0) continue;
+            sb.AppendLine($"<h2>{E(group.Key)}</h2><div class=\"grid\">");
+            foreach (var f in visibleFields)
+            {
+                var raw = f.Key == "managerId" ? S(employee, "managerName") : S(employee, f.Key);
+                var val = raw == "" ? "—" : Ui.FormatValue(f.Key, raw);
+                sb.AppendLine($"<div class=\"kv\"><span class=\"k\">{E(f.Label.TrimEnd(' ', '*'))}</span><span class=\"v\">{E(val)}</span></div>");
+            }
+            sb.AppendLine("</div>");
+        }
+
+        void RenderTable(string heading, string key, Field[] cols)
+        {
+            if (dossier[key] is not JsonArray arr || arr.Count == 0) return;
+            sb.AppendLine($"<h2>{E(heading)} ({arr.Count})</h2><table><thead><tr>");
+            foreach (var c in cols) sb.Append($"<th>{E(c.Label)}</th>");
+            sb.AppendLine("</tr></thead><tbody>");
+            foreach (var item in arr.OfType<JsonObject>())
+            {
+                sb.Append("<tr>");
+                foreach (var c in cols)
+                {
+                    var val = Ui.FormatValue(c.Key, S(item, c.Key));
+                    sb.Append($"<td>{E(val == "" ? "—" : val)}</td>");
+                }
+                sb.AppendLine("</tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
+        RenderTable("Hợp đồng lao động", "contracts", [new("number", "Số HĐ"), new("type", "Loại"), new("startDate", "Hiệu lực"), new("endDate", "Hết hạn"), new("state", "Tình trạng")]);
+        RenderTable("Quá trình công tác", "statuses", [new("effectiveDate", "Ngày hiệu lực"), new("eventType", "Nghiệp vụ"), new("status", "Trạng thái"), new("department", "Phòng ban"), new("position", "Vị trí"), new("reason", "Lý do")]);
+        if (privileged)
+        {
+            RenderTable("Khen thưởng & Kỷ luật", "discipline", [new("eventDate", "Ngày"), new("recordType", "Loại"), new("title", "Nội dung"), new("measure", "Hình thức"), new("rewardAmount", "Mức thưởng/phạt"), new("number", "Số QĐ")]);
+        }
+
+        sb.AppendLine($"<p class=\"sub\" style=\"margin-top:24px;text-align:right\">Xuất từ {E(appName)} lúc {DateTime.Now:dd/MM/yyyy HH:mm}</p>");
+        sb.AppendLine("</div></body></html>");
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+    }
+
+    internal static void WriteSheets(string path, List<(string Name, Field[] Fields, List<JsonObject> Rows)> sheets)
+    {
+        XNamespace n = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace p = "http://schemas.openxmlformats.org/package/2006/relationships";
+        XNamespace t = "http://schemas.openxmlformats.org/package/2006/content-types";
+
+        using var memory = new MemoryStream();
+        using var zip = new ZipArchive(memory, ZipArchiveMode.Create, true);
+
+        void Xml(string name, XElement element)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+            writer.Write(element.ToString());
+        }
+
+        Xml("_rels/.rels", new XElement(p + "Relationships",
+            new XElement(p + "Relationship", new XAttribute("Id", "rId1"), new XAttribute("Type", r.NamespaceName + "/officeDocument"), new XAttribute("Target", "xl/workbook.xml"))));
+
+        var types = new XElement(t + "Types",
+            new XElement(t + "Default", new XAttribute("Extension", "rels"), new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
+            new XElement(t + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")),
+            new XElement(t + "Override", new XAttribute("PartName", "/xl/workbook.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")),
+            new XElement(t + "Override", new XAttribute("PartName", "/xl/styles.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml")));
+
+        var rels = new XElement(p + "Relationships",
+            new XElement(p + "Relationship", new XAttribute("Id", "styles"), new XAttribute("Type", r.NamespaceName + "/styles"), new XAttribute("Target", "styles.xml")));
+        var workbookSheets = new XElement(n + "sheets");
+
+        static string Col(int i)
+        {
+            var s = "";
+            for (i++; i > 0; i = (i - 1) / 26) s = (char)('A' + (i - 1) % 26) + s;
+            return s;
+        }
+
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            var sheet = sheets[i];
+            var id = i + 1;
+            types.Add(new XElement(t + "Override", new XAttribute("PartName", $"/xl/worksheets/sheet{id}.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")));
+            rels.Add(new XElement(p + "Relationship", new XAttribute("Id", "rId" + id), new XAttribute("Type", r.NamespaceName + "/worksheet"), new XAttribute("Target", $"worksheets/sheet{id}.xml")));
+            workbookSheets.Add(new XElement(n + "sheet", new XAttribute("name", sheet.Name), new XAttribute("sheetId", id), new XAttribute(r + "id", "rId" + id)));
+
+            var data = new XElement(n + "sheetData");
+            data.Add(new XElement(n + "row", new XAttribute("r", 1),
+                sheet.Fields.Select((f, c) => new XElement(n + "c", new XAttribute("r", Col(c) + "1"), new XAttribute("s", 3), new XAttribute("t", "inlineStr"),
+                    new XElement(n + "is", new XElement(n + "t", f.Label))))));
+
+            for (int row = 0; row < sheet.Rows.Count; row++)
+            {
+                var element = new XElement(n + "row", new XAttribute("r", row + 2));
+                for (int col = 0; col < sheet.Fields.Length; col++)
+                {
+                    var f = sheet.Fields[col];
+                    var value = sheet.Rows[row][f.Key]?.ToString() ?? "";
+                    var cell = new XElement(n + "c", new XAttribute("r", Col(col) + (row + 2)));
+                    if (f.Type == "money" && decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount))
+                    {
+                        cell.Add(new XAttribute("s", 2), new XElement(n + "v", amount.ToString(CultureInfo.InvariantCulture)));
+                    }
+                    else if (f.Type == "date" && DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    {
+                        cell.Add(new XAttribute("s", 1), new XElement(n + "v", date.ToOADate().ToString(CultureInfo.InvariantCulture)));
+                    }
+                    else
+                    {
+                        cell.Add(new XAttribute("t", "inlineStr"), new XElement(n + "is", new XElement(n + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), value)));
+                    }
+                    element.Add(cell);
+                }
+                data.Add(element);
+            }
+
+            Xml($"xl/worksheets/sheet{id}.xml", new XElement(n + "worksheet",
+                new XElement(n + "sheetViews", new XElement(n + "sheetView", new XAttribute("workbookViewId", 0),
+                    new XElement(n + "pane", new XAttribute("ySplit", 1), new XAttribute("topLeftCell", "A2"), new XAttribute("state", "frozen")))),
+                new XElement(n + "cols", sheet.Fields.Select((f, c) => new XElement(n + "col", new XAttribute("min", c + 1), new XAttribute("max", c + 1), new XAttribute("width", f.Type == "memo" ? 48 : 25), new XAttribute("customWidth", 1)))),
+                data,
+                new XElement(n + "autoFilter", new XAttribute("ref", "A1:" + Col(sheet.Fields.Length - 1) + (sheet.Rows.Count + 1)))));
+        }
+
+        Xml("xl/workbook.xml", new XElement(n + "workbook", new XAttribute(XNamespace.Xmlns + "r", r), workbookSheets));
+        Xml("xl/_rels/workbook.xml.rels", rels);
+        Xml("[Content_Types].xml", types);
+        var styles = XElement.Parse("<styleSheet xmlns=\"" + n + "\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"dd/mm/yyyy\"/></numFmts><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><color rgb=\"FFFFFFFF\"/><name val=\"Calibri\"/></font></fonts><fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF2563EB\"/><bgColor indexed=\"64\"/></patternFill></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"4\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/></cellXfs></styleSheet>");
+        Xml("xl/styles.xml", styles);
+        zip.Dispose();
+
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllBytes(temporary, memory.ToArray());
+        File.Move(temporary, path, true);
+    }
+}

@@ -1,0 +1,85 @@
+namespace BaoLai.Client;
+public record Field(string Key,string Label,string Type="text",string[]? Options=null);
+public static class Schema {
+    public static string[] Statuses=["Thử việc","Đang làm","Tạm nghỉ","Đã nghỉ"];
+    public static string[] CandidateStages=["Mới ứng tuyển","Sàng lọc hồ sơ","Phỏng vấn vòng 1","Phỏng vấn vòng 2","Đề nghị nhận việc (Offer)","Đã nhận việc","Không đạt","Ứng viên từ chối"];
+    public static Dictionary<string,string> Names=new(){
+        ["dashboard"]="Tổng quan & nhắc việc",
+        ["employees"]="Hồ sơ nhân sự 360°",
+        ["candidates"]="Tuyển dụng",
+        ["contracts"]="Hợp đồng lao động",
+        ["statuses"]="Quá trình công tác",
+        ["discipline"]="Khen thưởng & Kỷ luật",
+        ["organization"]="Cơ cấu tổ chức",
+        ["files"]="Tài liệu hồ sơ",
+        ["users"]="Tài khoản & Vai trò",
+        ["audit"]="Nhật ký hệ thống"
+    };
+    public static Field[] Employee=[
+        new("code","Mã nhân viên *"),
+        new("name","Họ và tên *"),
+        new("department","Phòng ban"),
+        new("position","Vị trí công việc"),
+        new("managerId","Quản lý trực tiếp","employeeOptional"),
+        new("level","Cấp bậc"),
+        new("jobType","Loại công việc"),
+        new("source","Nguồn tuyển dụng"),
+        new("joinDate","Ngày bắt đầu","date"),
+        new("status","Trạng thái ban đầu","select",Statuses),
+        new("gender","Giới tính","select",["Nam","Nữ","Khác"]),
+        new("birthDate","Ngày sinh","date"),
+        new("maritalStatus","Hôn nhân"),
+        new("children","Số con"),
+        new("ethnicity","Dân tộc"),
+        new("religion","Tôn giáo"),
+        new("nationality","Quốc tịch"),
+        new("idNumber","Số CCCD"),
+        new("idDate","Ngày cấp CCCD","date"),
+        new("idExpiryDate","Ngày hết hạn CCCD","date"),
+        new("taxCode","Mã số thuế"),
+        new("socialInsuranceNo","Mã số BHXH"),
+        new("healthInsurancePlace","Nơi ĐK KCB ban đầu"),
+        new("education","Trình độ học vấn"),
+        new("school","Nơi đào tạo"),
+        new("major","Chuyên ngành"),
+        new("graduationYear","Năm tốt nghiệp"),
+        new("classification","Xếp loại"),
+        new("workEmail","Email công việc"),
+        new("personalEmail","Email cá nhân"),
+        new("phone","Số điện thoại"),
+        new("address","Địa chỉ"),
+        new("bankAccount","Số tài khoản"),
+        new("bank","Ngân hàng"),
+        new("probationStart","Bắt đầu thử việc","date"),
+        new("probationEnd","Kết thúc thử việc","date"),
+        new("notes","Ghi chú","memo")
+    ];
+    public static Field[] Get(string kind)=>kind switch{
+        "employees"=>Employee,
+        "personal"=>Employee.Where(f=>f.Key is not("department" or "position" or "status")).ToArray(),
+        "contractFlow"=>[..Get("contracts").Where(f=>f.Key is not("employeeId" or "terminated")),new("department","Phòng ban theo hợp đồng"),new("position","Vị trí theo hợp đồng"),new("syncWork","Đồng bộ quá trình công tác","select",["Không","Có"])],
+        "transferFlow"=>[new("eventType","Nghiệp vụ","select",["Điều chuyển","Bổ nhiệm","Miễn nhiệm","Tiếp nhận chính thức","Tạm nghỉ","Đi làm trở lại"]),new("effectiveDate","Ngày hiệu lực *","date"),new("number","Số quyết định"),new("status","Trạng thái sau thay đổi","select",Statuses),new("department","Phòng ban mới"),new("position","Vị trí mới"),new("reason","Lý do / căn cứ quyết định *","memo")],
+        "leaveFlow"=>[new("effectiveDate","Ngày hiệu lực nghỉ việc *","date"),new("number","Số quyết định"),new("reason","Lý do / căn cứ *","memo"),new("closeContracts","Chấm dứt các HĐ còn thời hạn từ ngày này","select",["Không","Có"])],
+        "disciplineFlow"=>[..Get("discipline").Where(f=>f.Key!="employeeId"),new("caseStatus","Tiến độ xử lý","select",["Đang xác minh","Chờ quyết định","Đã có quyết định","Đã hoàn tất"])],
+        "contracts"=>[new("employeeId","Nhân viên *","employee"),new("number","Số hợp đồng *"),new("unit","Đơn vị ký"),new("type","Loại hợp đồng *","select",["Thử việc","Xác định thời hạn","Không xác định thời hạn","Phụ lục"]),new("parentNumber","Số hợp đồng gốc (nếu phụ lục)"),new("signed","Trạng thái ký","select",["Chưa ký","Đã ký"]),new("signedDate","Ngày ký","date"),new("startDate","Ngày hiệu lực *","date"),new("endDate","Ngày hết hạn","date"),new("terminated","Đã chấm dứt","select",["Không","Có"]),new("baseSalary","Lương thỏa thuận HĐ (VNĐ)","money"),new("insuranceSalary","Lương đóng BH (VNĐ)","money"),new("notes","Nội dung / ghi chú","memo")],
+        "statuses"=>[new("employeeId","Nhân viên *","employee"),new("effectiveDate","Ngày hiệu lực *","date"),new("status","Trạng thái *","select",Statuses),new("department","Phòng ban mới (nếu đổi)"),new("position","Vị trí mới (nếu đổi)"),new("reason","Lý do / quyết định","memo")],
+        "discipline"=>[new("employeeId","Nhân viên *","employee"),new("recordType","Loại ghi nhận","select",["Kỷ luật / Sự cố","Khen thưởng"]),new("title","Nội dung khen thưởng / vụ việc *","memo"),new("eventDate","Ngày ghi nhận / xảy ra *","date"),new("number","Số quyết định"),new("decisionDate","Ngày quyết định","date"),new("effectiveDate","Ngày hiệu lực","date"),new("measure","Hình thức khen thưởng / xử lý"),new("rewardAmount","Mức thưởng / phạt (VNĐ)","money"),new("handler","Người xử lý / đề xuất"),new("notes","Ghi chú","memo")],
+        "candidates"=>[new("fullName","Họ và tên ứng viên *"),new("phone","Số điện thoại"),new("email","Email"),new("gender","Giới tính","select",["Nam","Nữ","Khác"]),new("birthDate","Ngày sinh","date"),new("department","Phòng ban ứng tuyển"),new("position","Vị trí ứng tuyển"),new("source","Nguồn ứng viên"),new("appliedDate","Ngày ứng tuyển *","date"),new("expectedSalary","Mức lương mong muốn","money"),new("offerSalary","Mức lương đề nghị (Offer)","money"),new("expectedJoinDate","Ngày dự kiến nhận việc","date"),new("interviewDate","Ngày phỏng vấn","date"),new("interviewer","Người phỏng vấn"),new("interviewScore","Điểm phỏng vấn (0–100)"),new("stage","Giai đoạn *","select",CandidateStages),new("rejectReason","Lý do không đạt / từ chối"),new("notes","Đánh giá / ghi chú","memo")],
+        "googleUsers"=>[new("username","Email Google *"),new("role","Vai trò","select",["admin","hr","viewer"]),new("active","Hoạt động: 1 có / 0 khóa","select",["1","0"])],
+        "users"=>[new("username","Tên đăng nhập *"),new("password","Mật khẩu (trống để giữ nguyên)","password"),new("role","Vai trò","select",["admin","hr","viewer"]),new("active","Hoạt động: 1 có / 0 khóa","select",["1","0"])],
+        "rules"=>[new("probationDays","Số ngày thử việc mặc định"),new("warningDays","Cảnh báo hết hạn HĐ / CCCD trước (ngày)"),new("termMode","Cách tính ngày hết hạn hợp đồng","select",["calendar","fixed"])],
+        "password"=>[new("oldPassword","Mật khẩu hiện tại","password"),new("password","Mật khẩu mới (tối thiểu 10 ký tự)","password")],
+        "upload"=>[new("employeeId","Nhân viên *","employee")],
+        _=>[]};
+    public static Field[] Columns(string kind)=>kind switch {
+        "dashboard"=>[new("category","Nhóm nhắc việc"),new("employeeName","Nhân viên"),new("department","Phòng ban"),new("title","Nội dung cần xử lý"),new("date","Ngày liên quan")],
+        "employees"=>[new("code","Mã NV"),new("name","Họ tên"),new("department","Phòng ban"),new("position","Vị trí"),new("status","Trạng thái"),new("currentContractNumber","Hợp đồng hiện tại"),new("contractEndDate","Hết hạn HĐ")],
+        "candidates"=>[new("fullName","Ứng viên"),new("department","Phòng ban"),new("position","Vị trí"),new("phone","Điện thoại"),new("appliedDate","Ngày ứng tuyển"),new("interviewScore","Điểm PV"),new("offerSalary","Mức Offer"),new("stage","Giai đoạn"),new("convertedEmployeeCode","Mã NV đã nhận")],
+        "contracts"=>[new("employeeName","Nhân viên"),new("number","Số hợp đồng"),new("type","Loại"),new("startDate","Hiệu lực"),new("endDate","Hết hạn"),new("state","Tình trạng"),new("remainingDays","Còn ngày"),new("overlap","Kiểm tra")],
+        "statuses"=>[new("employeeName","Nhân viên"),new("effectiveDate","Ngày hiệu lực"),new("status","Trạng thái"),new("department","Phòng ban"),new("position","Vị trí"),new("reason","Lý do")],
+        "discipline"=>[new("employeeName","Nhân viên"),new("recordType","Loại"),new("title","Nội dung"),new("eventDate","Ngày ghi nhận"),new("number","Quyết định"),new("measure","Hình thức"),new("rewardAmount","Mức thưởng/phạt")],
+        "files"=>[new("employeeName","Nhân viên"),new("name","Tài liệu"),new("linkedTo","Liên kết hồ sơ"),new("size","Dung lượng (byte)"),new("updatedAt","Ngày tải lên")],
+        "users"=>[new("username","Tên đăng nhập"),new("role","Vai trò"),new("active","Hoạt động")],
+        "audit"=>[new("stamp","Thời gian UTC"),new("actor","Tài khoản"),new("action","Thao tác"),new("target","Hồ sơ"),new("before_json","Trước thay đổi"),new("after_json","Sau thay đổi")],
+        _=>[]};
+}
