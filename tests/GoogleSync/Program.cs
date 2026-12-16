@@ -261,7 +261,7 @@ internal static class Program {
         var dossierNow=(await Api("employees/"+empId+"/dossier")).AsObject();
         await Api("workflows",HttpMethod.Post,new JsonObject{
             ["operation"]="transfer",["requestId"]=Guid.NewGuid().ToString(),["employeeId"]=empId,["expectedEmployeeVersion"]=dossierNow["employee"]!["version"]!.DeepClone(),
-            ["data"]=new JsonObject{["eventType"]="Bổ nhiệm",["effectiveDate"]=monthStart,["number"]="QĐ-BN-01",["status"]="Đang làm",["department"]="Vận hành",["position"]="Chuyên viên vận hành",["reason"]="Bổ nhiệm thử WPF Lite"}
+            ["data"]=new JsonObject{["eventType"]="Bổ nhiệm",["effectiveDate"]=monthStart,["number"]="QĐ-BN-01",["status"]="Đang làm",["department"]="Vận hành",["position"]="Trưởng phòng",["reason"]="Bổ nhiệm thử WPF Lite"}
         });
         dossierNow=(await Api("employees/"+empId+"/dossier")).AsObject();
         await Api("workflows",HttpMethod.Post,new JsonObject{
