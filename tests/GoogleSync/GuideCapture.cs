@@ -196,7 +196,7 @@ internal static class GuideCapture
 
         // 02. Executive Dashboard Lite (tall capture showing KPIs, 6-module Command Center, Bar + Donut charts, Insights)
         await Call(main, "Load", "dashboard");
-        await CaptureWindow(main, Path.Combine(outputDir, "02-tong-quan-dashboard.png"), 1360, 960);
+        await CaptureWindow(main, Path.Combine(outputDir, "02-tong-quan-dashboard.png"), 1360, 1080);
 
         // 03. Employees List View
         await Call(main, "Load", "employees");
@@ -281,23 +281,15 @@ internal static class GuideCapture
 
     static async Task CaptureWindow(Window window, string outputPath, int width, int height)
     {
-        window.MaxWidth = double.PositiveInfinity;
-        window.MaxHeight = double.PositiveInfinity;
-        window.Left = -20000;
-        window.Top = -20000;
-        window.Width = width;
-        window.Height = height;
-        if (!window.IsVisible) window.Show();
-        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
-        await Task.Delay(120);
-
         var visual = (FrameworkElement)window.Content;
         visual.Width = width;
         visual.Height = height;
         visual.Measure(new Size(width, height));
         visual.Arrange(new Rect(0, 0, width, height));
         visual.UpdateLayout();
-        // Second layout pass so DataGrid FitPrimaryColumns & QuickView ResizeEmployeePreview settle at full width
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        // Second layout pass so SizeChanged handlers (FitPrimaryColumns, ResizeEmployeePreview) & DataGrid rows settle at full width
         visual.Measure(new Size(width, height));
         visual.Arrange(new Rect(0, 0, width, height));
         visual.UpdateLayout();
