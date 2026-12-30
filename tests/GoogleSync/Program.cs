@@ -24,10 +24,12 @@ internal static class Program {
         Environment.SetEnvironmentVariable("BAOLAI_CLIENT_CONFIG",Path.Combine(folder,"client.json"));
         var app=new App();app.InitializeComponent();app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        var task=Run(folder);var frame=new DispatcherFrame();
+        var captureDir=Environment.GetEnvironmentVariable("QLNS_CAPTURE_GUIDE_DIR");
+        var task=string.IsNullOrWhiteSpace(captureDir)?Run(folder):GuideCapture.RunAsync(folder,captureDir);
+        var frame=new DispatcherFrame();
         task.ContinueWith(_=>app.Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
         Dispatcher.PushFrame(frame);
-        try{task.GetAwaiter().GetResult();Console.WriteLine($"{checks} Windows UI, simulated Google synchronization and local SQLite checks passed.");return 0;}
+        try{task.GetAwaiter().GetResult();if(string.IsNullOrWhiteSpace(captureDir))Console.WriteLine($"{checks} Windows UI, simulated Google synchronization and local SQLite checks passed.");return 0;}
         catch(Exception error){Console.Error.WriteLine(error);return 1;}
     }
     static void Check(bool condition,string message){if(!condition)throw new Exception(message);checks++;}
