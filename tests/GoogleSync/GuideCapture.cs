@@ -34,9 +34,7 @@ internal static class GuideCapture
         await CaptureWindow(main, Path.Combine(outputDir, "01-dang-nhap.png"), 1280, 780);
 
         // First-time local admin setup (isolated temp DB, never persisted)
-        var health = await CallResult(main, "Api", "health", null!, null!);
-        await Call(main, "AuthenticateLocal", "admin", "LiteGuide-2026!", health);
-        await Call(main, "OpenWorkspace");
+        await Call(main, "LoginOffline", "admin", "LiteGuide-2026!");
 
         Task<JsonNode> Api(string path, HttpMethod? method = null, JsonNode? body = null) =>
             CallResult(main, "Api", path, method!, body!);
