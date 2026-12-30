@@ -281,27 +281,37 @@ internal static class GuideCapture
 
     static async Task CaptureWindow(Window window, string outputPath, int width, int height)
     {
-        window.Width = width;
-        window.Height = height;
+        window.MaxWidth = double.PositiveInfinity;
+        window.MaxHeight = double.PositiveInfinity;
         window.Left = -20000;
         window.Top = -20000;
+        window.Width = width;
+        window.Height = height;
         if (!window.IsVisible) window.Show();
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        await Task.Delay(120);
+
         var visual = (FrameworkElement)window.Content;
+        visual.Width = width;
+        visual.Height = height;
         visual.Measure(new Size(width, height));
         visual.Arrange(new Rect(0, 0, width, height));
         visual.UpdateLayout();
-        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
-        await Task.Delay(180);
+        // Second layout pass so DataGrid FitPrimaryColumns & QuickView ResizeEmployeePreview settle at full width
+        visual.Measure(new Size(width, height));
+        visual.Arrange(new Rect(0, 0, width, height));
+        visual.UpdateLayout();
 
-        var w = Math.Max(width, (int)Math.Ceiling(visual.ActualWidth));
-        var h = Math.Max(height, (int)Math.Ceiling(visual.ActualHeight));
-        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         var backdrop = new DrawingVisual();
         using (var dc = backdrop.RenderOpen())
-            dc.DrawRectangle(window.Background ?? Brushes.White, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(window.Background ?? Brushes.White, null, new Rect(0, 0, width, height));
         bitmap.Render(backdrop);
         bitmap.Render(visual);
+
+        visual.Width = double.NaN;
+        visual.Height = double.NaN;
+
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(outputPath);
